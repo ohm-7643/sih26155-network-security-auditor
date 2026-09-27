@@ -1,13 +1,32 @@
 """
 Simple Arista EOS configuration parser.
 
-Converts Arista EOS-style configuration into the same normalized
-security facts used by the Cisco and Juniper parsers.
+Converts Arista EOS-style configuration into the same normalized security
+facts used by the Cisco and Juniper parsers. EOS CLI is close to Cisco IOS
+for most of the lines we check below, so several regexes mirror
+cisco_parser.py - but this stays a fully independent, vendor-specific
+parser (no shared code with cisco_parser.py), since EOS syntax and
+defaults do diverge in places.
+
+Where EOS behavior is genuinely uncertain from config text alone (HTTP/eAPI
+management, generic logging-subsystem on/off, and admin login-event
+logging conventions we can't confidently confirm for EOS), fields are left
+as None so the compliance engine reports UNKNOWN instead of guessing.
 
 No external dependencies.
 """
 
 import re
+
+_RISKY_SERVICE_PATTERNS = [
+    "service finger",
+    "ip finger",
+    "service pad",
+    "ip bootp server",
+    "ip identd",
+    "service tcp-small-servers",
+    "service udp-small-servers",
+]
 
 
 def parse_arista_config(config_text: str) -> dict:
@@ -15,12 +34,30 @@ def parse_arista_config(config_text: str) -> dict:
     ssh_version = None
     telnet_enabled = False
     ssh_enabled = False
-    logging_enabled = False
+    logging_enabled = False  # remote syslog destination configured
+
+    # --- New fields (Priority 1 expansion) ---
+    http_mgmt_enabled = None          # EOS eAPI/HTTP config not reliably detectable here -> UNKNOWN
+    aaa_configured = False
+    exec_timeout_seconds = None
+    logging_subsystem_enabled = None  # EOS default-logging semantics not confidently known -> UNKNOWN
+    admin_login_logging_enabled = False
+    acl_configured = False
+    acl_permissive = None
+    mgmt_access_restricted = False
+    ntp_configured = False
+    snmp_status = "not_configured"
+    unnecessary_services_detected = False
+
+    snmp_weak_seen = False
+    snmp_secure_seen = False
+    snmp_any_seen = False
 
     lines = config_text.splitlines()
 
     for raw_line in lines:
         line = raw_line.strip()
+        lower = line.lower()
 
         # -------------------------
         # Hostname
@@ -44,9 +81,6 @@ def parse_arista_config(config_text: str) -> dict:
 
         # -------------------------
         # SSH transport
-        # Handles:
-        # transport ssh
-        # transport input ssh
         # -------------------------
         elif re.search(r"\btransport(?: input)? ssh\b", line):
             ssh_enabled = True
@@ -54,9 +88,6 @@ def parse_arista_config(config_text: str) -> dict:
 
         # -------------------------
         # Telnet transport
-        # Handles:
-        # transport telnet
-        # transport input telnet
         # -------------------------
         elif re.search(r"\btransport(?: input)? telnet\b", line):
             telnet_enabled = True
@@ -68,10 +99,68 @@ def parse_arista_config(config_text: str) -> dict:
             telnet_enabled = True
 
         # -------------------------
-        # Logging
+        # Logging (remote syslog destination)
         # -------------------------
         elif line.startswith("logging host "):
             logging_enabled = True
+
+        # --- AAA ---
+        if lower.startswith("aaa authentication login") or lower.startswith("aaa group server"):
+            aaa_configured = True
+
+        # --- Session (exec) timeout ---
+        exec_match = re.search(r"exec-timeout\s+(\d+)\s+(\d+)", lower)
+        if exec_match:
+            minutes, seconds = int(exec_match.group(1)), int(exec_match.group(2))
+            exec_timeout_seconds = minutes * 60 + seconds
+
+        # --- Administrative (login event) logging ---
+        if lower.startswith("login on-success log") or lower.startswith("login on-failure log"):
+            admin_login_logging_enabled = True
+
+        # --- ACLs ---
+        if lower.startswith("access-list ") or lower.startswith("ip access-list "):
+            acl_configured = True
+        if re.search(r"permit\s+ip\s+any\s+any\b", lower) or re.search(r"\bpermit\s+any\s+any\b", lower):
+            acl_permissive = True
+
+        # --- Management access restriction on vty ---
+        if re.search(r"access-class\s+\S+\s+in\b", lower):
+            mgmt_access_restricted = True
+
+        # --- NTP ---
+        if lower.startswith("ntp server "):
+            ntp_configured = True
+
+        # --- SNMP ---
+        community_match = re.search(r"snmp-server community\s+(\S+)", lower)
+        if community_match:
+            snmp_any_seen = True
+            community = community_match.group(1)
+            if community in ("public", "private"):
+                snmp_weak_seen = True
+        if "snmp-server" in lower and re.search(r"\bv3\b", lower):
+            snmp_any_seen = True
+            snmp_secure_seen = True
+
+        # --- Unnecessary/legacy services ---
+        if not lower.startswith("no "):
+            for pattern in _RISKY_SERVICE_PATTERNS:
+                if lower == pattern or lower.startswith(pattern + " "):
+                    unnecessary_services_detected = True
+                    break
+
+    if acl_configured and acl_permissive is None:
+        acl_permissive = False
+
+    if snmp_weak_seen:
+        snmp_status = "weak"
+    elif snmp_secure_seen:
+        snmp_status = "secure"
+    elif snmp_any_seen:
+        snmp_status = "weak"
+    else:
+        snmp_status = "not_configured"
 
     return {
         "vendor": "arista",
@@ -80,6 +169,17 @@ def parse_arista_config(config_text: str) -> dict:
         "telnet_enabled": telnet_enabled,
         "ssh_enabled": ssh_enabled,
         "logging_enabled": logging_enabled,
+        "http_mgmt_enabled": http_mgmt_enabled,
+        "aaa_configured": aaa_configured,
+        "exec_timeout_seconds": exec_timeout_seconds,
+        "logging_subsystem_enabled": logging_subsystem_enabled,
+        "admin_login_logging_enabled": admin_login_logging_enabled,
+        "acl_configured": acl_configured,
+        "acl_permissive": acl_permissive,
+        "mgmt_access_restricted": mgmt_access_restricted,
+        "ntp_configured": ntp_configured,
+        "snmp_status": snmp_status,
+        "unnecessary_services_detected": unnecessary_services_detected,
     }
 
 

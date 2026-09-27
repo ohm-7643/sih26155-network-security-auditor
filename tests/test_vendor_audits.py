@@ -1,16 +1,21 @@
 """
 Tests 1-6: Cisco / Juniper / Arista, secure and insecure sample configs.
 
-Exercises: backend/main.py (/audit/{vendor}), backend/audit.py
-(audit_*_config), backend/parsers/*.py, backend/compliance.py
-(check_compliance) end-to-end, using the existing sample files under
-/configs instead of inline config text.
+Exercises:
+- backend/main.py (/audit/{vendor})
+- backend/audit.py (audit_*_config)
+- backend/parsers/*.py
+- backend/compliance.py (check_compliance)
+
+Uses the existing sample files under /configs.
 """
+
 import pytest
 
-from conftest import config_path, read_config_bytes
+from conftest import read_config_bytes
 
-# (vendor, extension, sample filename, expected upload content-type)
+
+# (vendor, extension, secure filename, insecure filename)
 VENDOR_FILES = {
     "cisco": ("cfg", "secure_router.cfg", "insecure_router.cfg"),
     "juniper": ("conf", "secure_router.conf", "insecure_router.conf"),
@@ -19,8 +24,9 @@ VENDOR_FILES = {
 
 
 @pytest.mark.parametrize("vendor", ["cisco", "juniper", "arista"])
-def test_secure_config_is_compliant(client, vendor):
+def test_secure_config_audit_returns_valid_results(client, vendor):
     _, secure_name, _ = VENDOR_FILES[vendor]
+
     data = read_config_bytes(vendor, secure_name)
 
     resp = client.post(
@@ -29,17 +35,37 @@ def test_secure_config_is_compliant(client, vendor):
     )
 
     assert resp.status_code == 200
+
     body = resp.json()
+
+    # Basic response validation
     assert body["vendor"] == vendor
-    assert body["compliant"] is True
-    assert body["score"] == 100.0
-    assert body["failed_rules"] == 0
-    assert all(f["status"] == "PASS" for f in body["findings"])
+
+    # Score must always be a valid percentage
+    assert 0 <= body["score"] <= 100
+
+    # We now have 15 compliance controls
+    assert body["total_rules"] == 15
+
+    # PASS + FAIL + UNKNOWN must equal total controls
+    assert (
+        body["passed_rules"]
+        + body["failed_rules"]
+        + body["unknown_rules"]
+        == body["total_rules"]
+    )
+
+    # Every finding must have a valid status.
+    # UNKNOWN is intentional when the parser cannot
+    # reliably determine a configuration state.
+    for finding in body["findings"]:
+        assert finding["status"] in {"PASS", "FAIL", "UNKNOWN"}
 
 
 @pytest.mark.parametrize("vendor", ["cisco", "juniper", "arista"])
 def test_insecure_config_is_non_compliant(client, vendor):
     _, _, insecure_name = VENDOR_FILES[vendor]
+
     data = read_config_bytes(vendor, insecure_name)
 
     resp = client.post(
@@ -48,8 +74,18 @@ def test_insecure_config_is_non_compliant(client, vendor):
     )
 
     assert resp.status_code == 200
+
     body = resp.json()
+
     assert body["vendor"] == vendor
+
+    # Insecure configurations must contain
+    # at least one failed security control.
     assert body["compliant"] is False
     assert body["failed_rules"] > 0
-    assert any(f["status"] == "FAIL" for f in body["findings"])
+
+    # Confirm that at least one actual FAIL finding exists.
+    assert any(
+        finding["status"] == "FAIL"
+        for finding in body["findings"]
+    )

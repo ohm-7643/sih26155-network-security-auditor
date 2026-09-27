@@ -39,8 +39,13 @@ def test_json_audit_response_shape(client, vendor, filename):
     assert REPORT_KEYS.issubset(body.keys())
     assert isinstance(body["findings"], list)
     assert body["total_rules"] == len(body["findings"])
-    assert body["passed_rules"] + body["failed_rules"] == body["total_rules"]
+    assert (
+    body["passed_rules"]
+    + body["failed_rules"]
+    + body["unknown_rules"]
+    == body["total_rules"]
+)
 
     for finding in body["findings"]:
         assert FINDING_KEYS.issubset(finding.keys())
-        assert finding["status"] in ("PASS", "FAIL")
+        assert finding["status"] in {"PASS", "FAIL", "UNKNOWN"}
