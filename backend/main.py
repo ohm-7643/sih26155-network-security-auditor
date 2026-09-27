@@ -201,10 +201,7 @@ async def audit_pdf(
     # Filename
     # -----------------------------------------------------
 
-    hostname = report.get(
-        "hostname",
-        "network-device"
-    )
+    hostname = report.get("hostname") or "network-device"
 
     filename = (
         f"{hostname}-compliance-report.pdf"
@@ -215,7 +212,7 @@ async def audit_pdf(
     # -----------------------------------------------------
 
     return Response(
-        content=pdf_bytes,
+        content=pdf_bytes.getvalue(),
         media_type="application/pdf",
         headers={
             "Content-Disposition": (
