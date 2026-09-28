@@ -4,12 +4,11 @@ Audit orchestration for Cisco, Juniper and Arista configs.
 
 import json
 import os
-
-from parsers.cisco_parser import parse_cisco_config
-from parsers.juniper_parser import parse_juniper_config
-from parsers.arista_parser import parse_arista_config
-from compliance import check_compliance
-
+from backend.parsers.cisco_parser import parse_cisco_config
+from backend.parsers.juniper_parser import parse_juniper_config
+from backend.parsers.arista_parser import parse_arista_config
+from backend.parsers.fortinet_parser import parse_fortinet_config
+from backend.compliance import check_compliance
 
 # ---------------- Cisco ----------------
 def audit_cisco_config(config_text: str) -> dict:
@@ -26,6 +25,12 @@ def audit_juniper_config(config_text: str) -> dict:
 # ---------------- Arista ----------------
 def audit_arista_config(config_text: str) -> dict:
     parsed = parse_arista_config(config_text)
+    return check_compliance(parsed)
+
+
+# ---------------- Fortinet ----------------
+def audit_fortinet_config(config_text: str) -> dict:
+    parsed = parse_fortinet_config(config_text)
     return check_compliance(parsed)
 
 

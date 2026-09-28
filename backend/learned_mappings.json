@@ -1,0 +1,10 @@
+{
+  "set xyz-security abc": {
+    "category": "SSH",
+    "source": "administrator_confirmed"
+  },
+  "set system services ssh": {
+    "category": "Authentication",
+    "source": "administrator_confirmed"
+  }
+}
