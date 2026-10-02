@@ -4,7 +4,7 @@
     "source": "administrator_confirmed"
   },
   "set system services ssh": {
-    "category": "Authentication",
+    "category": "SSH",
     "source": "administrator_confirmed"
   }
 }
