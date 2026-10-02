@@ -357,3 +357,47 @@ def interpret_unknown(
         "evidence": signals,
         "requires_confirmation": True,
     }
+
+
+# ---------------------------------------------------------
+# Interpret a full configuration
+# ---------------------------------------------------------
+
+def _is_comment_line(line: str) -> bool:
+    stripped = line.strip()
+    return (
+        stripped.startswith("#")
+        or stripped.startswith("!")
+        or stripped.startswith("//")
+    )
+
+
+def interpret_config(config_text: str) -> list[dict]:
+    """
+    Interpret each non-empty, non-comment line of a
+    full configuration using interpret_unknown().
+
+    Blank lines and comments that begin with #, !,
+    or // are skipped. Existing line classification
+    and learning behavior is unchanged.
+    """
+
+    if config_text is None:
+        raise ValueError(
+            "Configuration text cannot be empty."
+        )
+
+    interpretations = []
+
+    for raw_line in config_text.splitlines():
+        if not raw_line.strip():
+            continue
+
+        if _is_comment_line(raw_line):
+            continue
+
+        interpretations.append(
+            interpret_unknown(raw_line)
+        )
+
+    return interpretations

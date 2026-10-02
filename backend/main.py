@@ -11,7 +11,7 @@ from backend.audit import (
 )
 
 from backend.pdf_report import generate_pdf_report
-from backend.ai_learning import interpret_unknown, learn_mapping
+from backend.ai_learning import interpret_unknown, learn_mapping, interpret_config
 
 
 app = FastAPI(title="SIH26155 Backend")
@@ -52,6 +52,10 @@ class UnknownConfigRequest(BaseModel):
 class LearnMappingRequest(BaseModel):
     config_line: str
     category: str
+
+
+class InterpretConfigRequest(BaseModel):
+    config_text: str
 
 
 # ---------------------------------------------------------
@@ -206,6 +210,27 @@ async def ai_learn(request: LearnMappingRequest):
             status_code=400,
             detail=str(exc)
         )
+
+
+# =========================================================
+# INTERPRET FULL CONFIGURATION
+# =========================================================
+
+@app.post("/ai/interpret-config")
+async def ai_interpret_config(request: InterpretConfigRequest):
+
+    try:
+        interpretations = interpret_config(request.config_text)
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    return {
+        "interpretations": interpretations,
+    }
 
 
 # =========================================================
