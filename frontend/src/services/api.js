@@ -165,6 +165,33 @@ export async function interpretConfigText(vendor, configText) {
 }
 
 /**
+ * Re-audit a configuration copy with server-allowlisted text transformations.
+ * @param {string} vendor
+ * @param {string} configText
+ * @param {string[]} ruleIds
+ */
+export async function simulateRemediation(vendor, configText, ruleIds) {
+  const response = await fetch(`${API_BASE_URL}/simulate-remediation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ vendor, config_text: configText, rule_ids: ruleIds }),
+  });
+
+  if (!response.ok) {
+    let errorDetail = 'Remediation simulation failed.';
+    try {
+      const errorJson = await response.json();
+      errorDetail = errorJson.detail || errorDetail;
+    } catch (e) {
+      errorDetail = `Server error ${response.status}`;
+    }
+    throw new Error(errorDetail);
+  }
+
+  return await response.json();
+}
+
+/**
  * Save administrator-confirmed learning mapping
  * @param {string} configLine 
  * @param {string} category 

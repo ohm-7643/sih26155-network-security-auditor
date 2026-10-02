@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { simulateRemediation } from '../services/api';
 import {
   ShieldAlert,
   CheckCircle2,
@@ -14,11 +15,33 @@ import {
   BookOpen
 } from 'lucide-react';
 
-export default function FindingsViewer({ findings = [], vendor }) {
+const SIMULATABLE_RULES = {
+  cisco: new Set(['NET-SSH-001', 'NET-REMOTE-001', 'NET-REMOTE-002', 'NET-ACCESS-001', 'NET-ACCESS-003', 'NET-LOG-003', 'NET-HARDEN-003']),
+  arista: new Set(['NET-SSH-001', 'NET-REMOTE-001', 'NET-REMOTE-002', 'NET-ACCESS-003', 'NET-LOG-003', 'NET-HARDEN-003']),
+};
+
+export default function FindingsViewer({ findings = [], vendor, configText = '' }) {
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('SEVERITY'); // 'SEVERITY' | 'STATUS' | 'RULE_ID'
   const [copiedRuleId, setCopiedRuleId] = useState(null);
+  const [simulation, setSimulation] = useState(null);
+  const [simulationError, setSimulationError] = useState('');
+  const [simulatingRule, setSimulatingRule] = useState(null);
+
+  const runSimulation = async (ruleId) => {
+    setSimulatingRule(ruleId);
+    setSimulation(null);
+    setSimulationError('');
+    try {
+      const result = await simulateRemediation(vendor, configText, [ruleId]);
+      setSimulation(result);
+    } catch (error) {
+      setSimulationError(error.message || 'Remediation simulation failed.');
+    } finally {
+      setSimulatingRule(null);
+    }
+  };
 
   const handleCopyCli = (ruleId, cliText) => {
     navigator.clipboard.writeText(cliText);
@@ -78,7 +101,7 @@ export default function FindingsViewer({ findings = [], vendor }) {
     if (status === 'FAIL') {
       return <span className="badge badge-fail"><XCircle size={12} /> FAIL</span>;
     }
-    return <span className="badge badge-unknown"><HelpCircle size={12} /> MANUAL REVIEW</span>;
+    return <span className="badge badge-unknown"><HelpCircle size={12} /> NOT CHECKED</span>;
   };
 
   const getSeverityBadge = (sev) => {
@@ -185,7 +208,7 @@ export default function FindingsViewer({ findings = [], vendor }) {
           { id: 'LOW', label: 'Low Risks', count: findings.filter(f => f.severity === 'LOW' && f.status === 'FAIL').length },
           { id: 'FAIL', label: 'All Failures', count: findings.filter(f => f.status === 'FAIL').length },
           { id: 'PASS', label: 'Passed', count: findings.filter(f => f.status === 'PASS').length },
-          { id: 'UNKNOWN', label: 'Manual Review', count: findings.filter(f => f.status === 'UNKNOWN').length },
+          { id: 'UNKNOWN', label: 'Not Checked', count: findings.filter(f => f.status === 'UNKNOWN').length },
         ].map((tab) => {
           const isActive = activeFilter === tab.id;
           return (
@@ -225,6 +248,9 @@ export default function FindingsViewer({ findings = [], vendor }) {
           {sortedFindings.map((finding, idx) => {
             const isFailed = finding.status === 'FAIL';
             const hasCliRemediation = finding.cli_remediation && finding.cli_remediation !== 'No remediation required.';
+            const canSimulate = isFailed
+              && Boolean(configText.trim())
+              && Boolean(SIMULATABLE_RULES[vendor?.toLowerCase()]?.has(finding.rule_id));
             const leftBorder = getCardBorderColor(finding);
 
             return (
@@ -381,9 +407,63 @@ export default function FindingsViewer({ findings = [], vendor }) {
                     </pre>
                   </div>
                 )}
+
+                {canSimulate && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-cyan"
+                    onClick={() => runSimulation(finding.rule_id)}
+                    disabled={simulatingRule !== null}
+                    style={{ marginTop: '12px', padding: '7px 11px', fontSize: '0.78rem' }}
+                  >
+                    {simulatingRule === finding.rule_id ? 'Simulating…' : 'Simulate Remediation'}
+                  </button>
+                )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {(simulationError || simulation) && (
+        <div className="sec-card" style={{ marginTop: '18px', padding: '18px 20px' }}>
+          <h3 style={{ color: 'var(--text-main)', fontSize: '1rem', marginBottom: '8px' }}>Remediation Simulation</h3>
+          <p style={{ color: 'var(--status-unknown)', fontSize: '0.82rem', fontWeight: 700, marginBottom: '14px' }}>
+            Simulation only — no device configuration was changed.
+          </p>
+          {simulationError && <p role="alert" style={{ color: '#fca5a5', marginBottom: '12px' }}>{simulationError}</p>}
+          {simulation && (
+            <>
+              <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginBottom: '14px', color: 'var(--text-secondary)' }}>
+                <span>Before score: <strong>{simulation.before.score}%</strong></span>
+                <span>After score: <strong>{simulation.after.score}%</strong></span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+                <div>
+                  <strong style={{ color: 'var(--text-main)' }}>Applied remediations</strong>
+                  {simulation.applied.length ? simulation.applied.map(item => (
+                    <p key={item.rule_id} style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '6px' }}>
+                      <code>{item.rule_id}</code>: {item.description}
+                    </p>
+                  )) : <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '6px' }}>None</p>}
+                </div>
+                <div>
+                  <strong style={{ color: 'var(--text-main)' }}>Skipped remediations</strong>
+                  {simulation.skipped.length ? simulation.skipped.map(item => (
+                    <p key={item.rule_id} style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '6px' }}>
+                      <code>{item.rule_id}</code>: {item.reason}
+                    </p>
+                  )) : <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '6px' }}>None</p>}
+                </div>
+              </div>
+              <div style={{ marginTop: '14px' }}>
+                <strong style={{ color: 'var(--text-main)' }}>Configuration diff</strong>
+                <pre style={{ whiteSpace: 'pre-wrap', overflowX: 'auto', background: 'var(--bg-terminal)', color: '#a5f3fc', padding: '12px', borderRadius: 'var(--radius-xs)', marginTop: '7px', fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>
+                  {simulation.config_diff || 'No configuration text changes.'}
+                </pre>
+              </div>
+            </>
+          )}
         </div>
       )}
     </section>

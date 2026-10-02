@@ -112,6 +112,9 @@ def generate_pdf_report(report: dict) -> BytesIO:
     failed = sum(
         1 for finding in findings if finding.get("status") == "FAIL"
     )
+    not_checked = sum(
+        1 for finding in findings if finding.get("status") == "UNKNOWN"
+    )
 
     story.append(Paragraph("Audit Summary", heading_style))
 
@@ -119,6 +122,7 @@ def generate_pdf_report(report: dict) -> BytesIO:
         ["Total Controls", str(len(findings))],
         ["Passed", str(passed)],
         ["Failed", str(failed)],
+        ["Not Checked", str(not_checked)],
     ]
 
     summary_table = Table(summary_data, colWidths=[200, 100])
@@ -143,6 +147,8 @@ def generate_pdf_report(report: dict) -> BytesIO:
 
     for finding in findings:
         status = finding.get("status", "UNKNOWN")
+        if status == "UNKNOWN":
+            status = "NOT CHECKED"
         severity = finding.get("severity", "UNKNOWN")
 
         story.append(

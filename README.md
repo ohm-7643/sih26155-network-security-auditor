@@ -14,8 +14,8 @@
 
 2. **CIS Network Security Baseline Compliance Engine**:
    - 15 comprehensive security baseline controls evaluated per configuration.
-   - Rule statuses: `PASS` (compliant), `FAIL` (non-compliant gap), and `UNKNOWN` (manual review required).
-   - Weighted compliance scoring: `(Passed Rules / Applicable Rules) * 100`.
+   - API rule statuses: `PASS` (compliant), `FAIL` (non-compliant gap), and `UNKNOWN` (manual review required). The API keeps `UNKNOWN` for compatibility; the UI and PDF display this state as `NOT CHECKED`.
+   - Compliance scoring: `(Passed Rules / Applicable Rules) * 100`; `UNKNOWN` findings are excluded from the score denominator.
    - Severity categorization: `CRITICAL`, `HIGH`, `MEDIUM`, and `LOW`.
 
 3. **Vendor-Specific CLI Remediation Guidance**:

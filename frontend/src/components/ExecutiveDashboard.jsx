@@ -59,7 +59,7 @@ Device: ${hostname || 'Unknown'} (${vendor?.toUpperCase()})
 Compliance Score: ${score}%
 Overall Posture: ${compliant ? 'COMPLIANT' : 'NON-COMPLIANT'}
 Total Controls: ${total_rules}
-Passed: ${passed_rules} | Failed: ${failed_rules} | Unknown: ${unknown_rules}
+Passed: ${passed_rules} | Failed: ${failed_rules} | Not Checked: ${unknown_rules}
 Failed Severities: Critical: ${criticalCount}, High: ${highCount}, Medium: ${mediumCount}, Low: ${lowCount}
 Framework: CIS Network Security Baseline
 `;
@@ -277,11 +277,11 @@ Framework: CIS Network Security Baseline
           </p>
         </div>
 
-        {/* Unknown / Needs Review */}
+        {/* Not Checked */}
         <div className="sec-card" style={{ padding: '18px', borderColor: 'var(--status-unknown-border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
             <span style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--status-unknown)', textTransform: 'uppercase' }}>
-              NEEDS REVIEW
+              NOT CHECKED
             </span>
             <HelpCircle size={16} style={{ color: 'var(--status-unknown)' }} />
           </div>
@@ -289,7 +289,7 @@ Framework: CIS Network Security Baseline
             {unknown_rules}
           </div>
           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-            Vendor Syntax Manual Reviews
+            Controls without enough parser evidence
           </p>
         </div>
       </div>

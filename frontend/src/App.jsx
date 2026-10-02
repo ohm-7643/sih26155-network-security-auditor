@@ -230,6 +230,7 @@ export default function App() {
             <FindingsViewer
               findings={auditReport.findings || []}
               vendor={selectedVendor}
+              configText={fileContent}
             />
           </div>
         )}

@@ -1,5 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
@@ -16,6 +16,7 @@ from backend.parsers.cisco_parser import analyze_config_lines as analyze_cisco_l
 from backend.parsers.juniper_parser import analyze_config_lines as analyze_juniper_lines
 from backend.parsers.arista_parser import analyze_config_lines as analyze_arista_lines
 from backend.parsers.fortinet_parser import analyze_config_lines as analyze_fortinet_lines
+from backend.remediation_simulation import simulate_remediation
 
 
 app = FastAPI(title="SIH26155 Backend")
@@ -61,6 +62,14 @@ class LearnMappingRequest(BaseModel):
 class InterpretConfigRequest(BaseModel):
     vendor: str
     config_text: str
+
+
+class RemediationSimulationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vendor: str
+    config_text: str
+    rule_ids: list[str] = Field(min_length=1)
 
 
 # ---------------------------------------------------------
@@ -254,6 +263,22 @@ async def ai_interpret_config(request: InterpretConfigRequest):
         "line_analysis": line_analysis,
         "interpretations": interpretations,
     }
+
+
+# =========================================================
+# IN-MEMORY REMEDIATION SIMULATION
+# =========================================================
+
+@app.post("/simulate-remediation")
+async def remediation_simulation_endpoint(request: RemediationSimulationRequest):
+    try:
+        return simulate_remediation(
+            request.vendor,
+            request.config_text,
+            request.rule_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # =========================================================
