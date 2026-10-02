@@ -140,6 +140,31 @@ export async function interpretUnknownConfig(configLine) {
 }
 
 /**
+ * AI-assisted interpretation of a full uploaded configuration
+ * @param {string} configText
+ */
+export async function interpretConfigText(configText) {
+  const response = await fetch(`${API_BASE_URL}/ai/interpret-config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ config_text: configText }),
+  });
+
+  if (!response.ok) {
+    let errorDetail = 'Configuration interpretation failed.';
+    try {
+      const errorJson = await response.json();
+      errorDetail = errorJson.detail || errorDetail;
+    } catch (e) {
+      errorDetail = `Server error ${response.status}`;
+    }
+    throw new Error(errorDetail);
+  }
+
+  return await response.json();
+}
+
+/**
  * Save administrator-confirmed learning mapping
  * @param {string} configLine 
  * @param {string} category 

@@ -12,7 +12,7 @@ import {
   Zap,
   HelpCircle
 } from 'lucide-react';
-import { interpretUnknownConfig, learnConfigMapping } from '../services/api';
+import { interpretUnknownConfig, learnConfigMapping, interpretConfigText } from '../services/api';
 
 const CATEGORIES = ['SSH', 'Authentication', 'Logging', 'ACL', 'Session Timeout', 'Other'];
 
@@ -26,7 +26,7 @@ const SAMPLE_UNKNOWN_LINES = [
   'logging host 192.168.1.50',
 ];
 
-export default function AiAssistant({ isOpen, onClose }) {
+export default function AiAssistant({ isOpen, onClose, fileContent }) {
   const [configLine, setConfigLine] = useState('');
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [result, setResult] = useState(null);
@@ -35,6 +35,11 @@ export default function AiAssistant({ isOpen, onClose }) {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [isLearning, setIsLearning] = useState(false);
   const [learnSuccess, setLearnSuccess] = useState(false);
+
+  const [isAnalyzingConfig, setIsAnalyzingConfig] = useState(false);
+  const [configInterpretations, setConfigInterpretations] = useState(null);
+
+  const hasUploadedConfig = Boolean(fileContent && fileContent.trim());
 
   if (!isOpen) return null;
 
@@ -63,6 +68,23 @@ export default function AiAssistant({ isOpen, onClose }) {
     setError(null);
     setResult(null);
     setLearnSuccess(false);
+  };
+
+  const handleAnalyzeUploadedConfig = async () => {
+    if (!hasUploadedConfig) return;
+
+    setIsAnalyzingConfig(true);
+    setError(null);
+    setConfigInterpretations(null);
+
+    try {
+      const res = await interpretConfigText(fileContent);
+      setConfigInterpretations(res.interpretations || []);
+    } catch (err) {
+      setError(err.message || 'Failed to interpret uploaded configuration.');
+    } finally {
+      setIsAnalyzingConfig(false);
+    }
   };
 
   const handleConfirmLearning = async () => {
@@ -221,6 +243,88 @@ export default function AiAssistant({ isOpen, onClose }) {
               </button>
             </div>
           </form>
+
+          {hasUploadedConfig && (
+            <div style={{
+              marginBottom: '18px',
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-app)',
+              border: '1px solid var(--border-subtle)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+                    <Cpu size={14} style={{ color: 'var(--cyan-primary)' }} />
+                    <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-main)' }}>
+                      Uploaded configuration
+                    </span>
+                  </div>
+                  <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    Interpret every non-comment line of the currently loaded config. This does not change audit results or save mappings.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAnalyzeUploadedConfig}
+                  disabled={isAnalyzingConfig}
+                  className="btn btn-outline-cyan"
+                  style={{ padding: '7px 14px', fontSize: '0.8rem' }}
+                >
+                  {isAnalyzingConfig ? (
+                    <>
+                      <div className="animate-spin" style={{ width: '14px', height: '14px', border: '2px solid rgba(14, 165, 233, 0.3)', borderTopColor: 'var(--cyan-primary)', borderRadius: '50%' }} />
+                      Analyzing config...
+                    </>
+                  ) : (
+                    'Analyze Uploaded Config'
+                  )}
+                </button>
+              </div>
+
+              {configInterpretations && (
+                <div style={{ marginTop: '12px' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-subtle)', textTransform: 'uppercase' }}>
+                    Line interpretations ({configInterpretations.length})
+                  </span>
+
+                  {configInterpretations.length === 0 ? (
+                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '8px' }}>
+                      No interpretable configuration lines were found.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px', maxHeight: '240px', overflowY: 'auto' }}>
+                      {configInterpretations.map((item, idx) => (
+                        <div
+                          key={`${item.config_line}-${idx}`}
+                          className="sec-card"
+                          style={{ padding: '10px 12px', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-muted)' }}
+                        >
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: '#a5f3fc', marginBottom: '6px' }}>
+                            {item.config_line}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 12px', alignItems: 'center' }}>
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-main)', fontWeight: '700' }}>
+                              {item.suggested_category}
+                            </span>
+                            <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: 'var(--cyan-hover)' }}>
+                              {Math.round((item.confidence || 0) * 100)}%
+                            </span>
+                            <span style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                              {item.source}
+                            </span>
+                            <span className={`badge ${item.requires_confirmation ? 'badge-unknown' : 'badge-pass'}`} style={{ fontSize: '0.66rem' }}>
+                              {item.requires_confirmation ? 'Confirmation required' : 'Confirmed mapping'}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Error Banner */}
           {error && (

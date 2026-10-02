@@ -239,6 +239,7 @@ export default function App() {
       <AiAssistant
         isOpen={isAiOpen}
         onClose={() => setIsAiOpen(false)}
+        fileContent={fileContent}
       />
 
       {/* Audit History Drawer */}
