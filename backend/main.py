@@ -12,6 +12,10 @@ from backend.audit import (
 
 from backend.pdf_report import generate_pdf_report
 from backend.ai_learning import interpret_unknown, learn_mapping, interpret_config
+from backend.parsers.cisco_parser import analyze_config_lines as analyze_cisco_lines
+from backend.parsers.juniper_parser import analyze_config_lines as analyze_juniper_lines
+from backend.parsers.arista_parser import analyze_config_lines as analyze_arista_lines
+from backend.parsers.fortinet_parser import analyze_config_lines as analyze_fortinet_lines
 
 
 app = FastAPI(title="SIH26155 Backend")
@@ -55,6 +59,7 @@ class LearnMappingRequest(BaseModel):
 
 
 class InterpretConfigRequest(BaseModel):
+    vendor: str
     config_text: str
 
 
@@ -220,8 +225,24 @@ async def ai_learn(request: LearnMappingRequest):
 async def ai_interpret_config(request: InterpretConfigRequest):
 
     try:
-        interpretations = interpret_config(request.config_text)
+        vendor = request.vendor.strip().lower()
+        analyzers = {
+            "cisco": analyze_cisco_lines,
+            "juniper": analyze_juniper_lines,
+            "arista": analyze_arista_lines,
+            "fortinet": analyze_fortinet_lines,
+        }
+        if vendor not in analyzers:
+            raise ValueError("Unsupported vendor. Choose cisco, juniper, arista, or fortinet.")
+        line_analysis = analyzers[vendor](request.config_text)
+        interpretations = interpret_config(
+            request.config_text,
+            vendor=vendor,
+            candidate_lines=line_analysis["candidate_lines"],
+        )
 
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(
             status_code=400,
@@ -229,6 +250,8 @@ async def ai_interpret_config(request: InterpretConfigRequest):
         )
 
     return {
+        "vendor": vendor,
+        "line_analysis": line_analysis,
         "interpretations": interpretations,
     }
 

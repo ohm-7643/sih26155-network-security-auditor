@@ -26,7 +26,7 @@ const SAMPLE_UNKNOWN_LINES = [
   'logging host 192.168.1.50',
 ];
 
-export default function AiAssistant({ isOpen, onClose, fileContent }) {
+export default function AiAssistant({ isOpen, onClose, fileContent, selectedVendor }) {
   const [configLine, setConfigLine] = useState('');
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [result, setResult] = useState(null);
@@ -78,7 +78,7 @@ export default function AiAssistant({ isOpen, onClose, fileContent }) {
     setConfigInterpretations(null);
 
     try {
-      const res = await interpretConfigText(fileContent);
+      const res = await interpretConfigText(selectedVendor, fileContent);
       setConfigInterpretations(res.interpretations || []);
     } catch (err) {
       setError(err.message || 'Failed to interpret uploaded configuration.');
@@ -261,7 +261,7 @@ export default function AiAssistant({ isOpen, onClose, fileContent }) {
                     </span>
                   </div>
                   <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                    Interpret every non-comment line of the currently loaded config. This does not change audit results or save mappings.
+                    Check parser coverage for the currently loaded {selectedVendor} config. Only candidate lines are interpreted; this does not change audit results or save mappings.
                   </p>
                 </div>
                 <button
@@ -285,12 +285,12 @@ export default function AiAssistant({ isOpen, onClose, fileContent }) {
               {configInterpretations && (
                 <div style={{ marginTop: '12px' }}>
                   <span style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-subtle)', textTransform: 'uppercase' }}>
-                    Line interpretations ({configInterpretations.length})
+                    Candidate lines not recognized by current parser coverage ({configInterpretations.length})
                   </span>
 
                   {configInterpretations.length === 0 ? (
                     <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                      No interpretable configuration lines were found.
+                      No candidate lines were found within the current parser coverage rules.
                     </p>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px', maxHeight: '240px', overflowY: 'auto' }}>

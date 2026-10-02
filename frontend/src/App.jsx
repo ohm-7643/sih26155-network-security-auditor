@@ -240,6 +240,7 @@ export default function App() {
         isOpen={isAiOpen}
         onClose={() => setIsAiOpen(false)}
         fileContent={fileContent}
+        selectedVendor={selectedVendor}
       />
 
       {/* Audit History Drawer */}

@@ -28,6 +28,68 @@ _RISKY_SERVICE_PATTERNS = [
 ]
 
 
+def analyze_config_lines(config_text: str) -> dict:
+    """Return conservative advisory coverage for Cisco IOS-style lines.
+
+    Only parser-handled directives and unmatched variants in those same
+    explicitly covered command families are classified. Other commands are
+    left unclassified because this parser is not a complete IOS grammar.
+    """
+    result = {"recognized_lines": [], "candidate_lines": [],
+              "ignored_lines": [], "unclassified_lines": []}
+    vty_context = False
+    for number, raw_line in enumerate(config_text.splitlines(), 1):
+        line = raw_line.strip()
+        item = {"line_number": number, "config_line": line}
+        if not line or line.startswith(("!", "#", "//")):
+            result["ignored_lines"].append(item)
+            continue
+
+        lower = line.lower()
+        if line.startswith("line vty"):
+            vty_context = True
+            result["recognized_lines"].append(item)
+            continue
+        if re.match(r"^(?:line|interface|router|ip access-list|access-list)\b", lower):
+            vty_context = lower.startswith("line vty")
+
+        recognized = (
+            line.startswith("hostname ")
+            or (line.startswith("ip ssh version") and re.search(r"ip ssh version\s+\d+", line))
+            or line.startswith("transport input")
+            or (line.startswith("logging ") and not line.startswith("logging synchronous"))
+            or lower == "no logging on"
+            or lower.startswith(("no ip http server", "ip http server", "aaa new-model"))
+            or bool(re.search(r"exec-timeout\s+\d+\s+\d+", lower))
+            or lower.startswith(("login on-success log", "login on-failure log"))
+            or lower.startswith(("access-list ", "ip access-list "))
+            or bool(re.search(r"permit\s+ip\s+any\s+any\b|\bpermit\s+any\s+any\b", lower))
+            or bool(re.search(r"access-class\s+\S+\s+in\b", lower))
+            or lower.startswith("ntp server ")
+            or bool(re.search(r"snmp-server community\s+\S+", lower))
+            or ("snmp-server" in lower and re.search(r"\bv3\b", lower))
+            or (not lower.startswith("no ") and any(
+                lower == p or lower.startswith(p + " ") for p in _RISKY_SERVICE_PATTERNS
+            ))
+        )
+        if recognized:
+            result["recognized_lines"].append(item)
+            continue
+
+        # Candidate only inside command families actually examined by this parser.
+        candidate = (
+            lower.startswith(("hostname", "ip ssh", "logging",
+                              "no logging", "ip http", "no ip http", "aaa ",
+                              "exec-timeout", "login on-success", "login on-failure",
+                              "access-list", "ip access-list", "access-class", "ntp ",
+                              "snmp-server"))
+            or any(lower.startswith(p) for p in _RISKY_SERVICE_PATTERNS)
+            or (vty_context and lower.startswith("transport input"))
+        )
+        result["candidate_lines" if candidate else "unclassified_lines"].append(item)
+    return result
+
+
 def parse_cisco_config(config_text: str) -> dict:
     """
     Parse a Cisco IOS config and return security-relevant facts.

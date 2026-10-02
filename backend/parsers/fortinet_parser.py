@@ -12,6 +12,81 @@ rather than guessing.
 import re
 
 
+def analyze_config_lines(config_text: str) -> dict:
+    """Return conservative advisory coverage, preserving FortiOS section state."""
+    result = {"recognized_lines": [], "candidate_lines": [],
+              "ignored_lines": [], "unclassified_lines": []}
+    section = None
+    edit_context = False
+    for number, raw_line in enumerate(config_text.splitlines(), 1):
+        line = raw_line.strip()
+        item = {"line_number": number, "config_line": line,
+                "context": section or "global"}
+        if not line or line.startswith(("#", "!", "//")):
+            result["ignored_lines"].append(item)
+            continue
+        lower = line.lower()
+        if lower in {"config system global", "config system snmp community",
+                     "config firewall policy"}:
+            section = lower.removeprefix("config ")
+            edit_context = False
+            item["context"] = section
+            result["recognized_lines"].append(item)
+            continue
+        if lower == "end":
+            result["recognized_lines"].append(item)
+            section = None
+            edit_context = False
+            continue
+        if lower == "next" and section == "firewall policy":
+            result["recognized_lines"].append(item)
+            edit_context = False
+            continue
+        if lower.startswith("edit "):
+            edit_context = section == "firewall policy"
+            result["recognized_lines" if section else "unclassified_lines"].append(item)
+            continue
+
+        recognized = (
+            (section == "system global" and (
+                bool(re.match(r'^set\s+hostname\s+"?[^\"]+', line, re.I))
+                or lower.startswith(("set admin-sport", "set admin-https-redirect"))
+                or bool(re.match(r"^set\s+admintimeout\s+\d+", lower))
+            ))
+            or ("allowaccess" in lower and (
+                lower.startswith("set allowaccess") or lower.startswith("unset allowaccess")
+            ))
+            or "set status enable" in lower
+            or "config log" in lower
+            or ("set server" in lower and ("syslog" in lower or "log" in lower))
+            or lower.startswith("config system ntp")
+            or lower.startswith("set ntpsync enable")
+            or section == "system snmp community"
+            or (section == "firewall policy" and edit_context and (
+                lower.startswith(("set action accept", "set service", "set dstaddr"))
+            ))
+        )
+        if recognized:
+            result["recognized_lines"].append(item)
+            continue
+
+        candidate = (
+            (section == "system global" and lower.startswith((
+                "set hostname", "set admin-sport", "set admin-https-redirect", "set admintimeout"
+            )))
+            or lower.startswith(("set allowaccess", "unset allowaccess"))
+            or "set status" in lower
+            or lower.startswith(("config log", "set server"))
+            or lower.startswith(("config system ntp", "set ntpsync"))
+            or (section == "system snmp community" and lower.startswith(("set ", "unset ")))
+            or (section == "firewall policy" and edit_context and lower.startswith("set ")
+                and any(key in lower for key in ("action", "service", "dstaddr")))
+        )
+        item["context"] = f"{section or 'global'}{':edit' if edit_context else ''}"
+        result["candidate_lines" if candidate else "unclassified_lines"].append(item)
+    return result
+
+
 def parse_fortinet_config(config_text: str) -> dict:
     """
     Parse a FortiGate/FortiOS configuration and return

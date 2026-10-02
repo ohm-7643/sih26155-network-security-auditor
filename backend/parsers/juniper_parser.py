@@ -20,6 +20,112 @@ No external dependencies - standard library only.
 import re
 
 
+def analyze_config_lines(config_text: str) -> dict:
+    """Analyze Junos statements conservatively without changing parse output.
+
+    Brace paths are retained. Only direct statements in parser-inspected
+    control stanzas can be candidates; arbitrary deeper nested statements are
+    left unclassified. This is advisory coverage, not Junos syntax validation.
+    """
+    result = {"recognized_lines": [], "candidate_lines": [],
+              "ignored_lines": [], "unclassified_lines": []}
+    stack = []
+    block_comment = False
+    quoted = False
+    syntax_quoted = False
+    token = ""
+    token_line = 1
+
+    def record(statement, line_number, parent):
+        statement = statement.strip()
+        if not statement:
+            return
+        low = statement.lower()
+        path = tuple(part.lower() for part in parent)
+        item = {"line_number": line_number, "config_line": statement,
+                "context": "/".join(path)}
+
+        recognized = (
+            low.startswith("host-name ")
+            or (path == ("system", "services") and low in {"ssh", "telnet"})
+            or (path == ("system", "services", "web-management") and low == "http")
+            or path[:2] == ("system", "syslog")
+            or ("authentication-order" in low or "tacplus-server" in low
+                or "radius-server" in low)
+            or (path == ("system", "login") and low.startswith("idle-timeout "))
+            or (path == ("system", "ntp") and low.startswith("server "))
+            or path[:1] == ("snmp",)
+            or (path == ("system", "services") and low in {"ftp", "finger", "rlogin"})
+        )
+        if recognized:
+            result["recognized_lines"].append(item)
+        elif path in {
+            ("system", "services"), ("system", "login"), ("system", "ntp"),
+            ("system", "services", "web-management"),
+        }:
+            result["candidate_lines"].append(item)
+        else:
+            result["unclassified_lines"].append(item)
+
+    for line_number, raw in enumerate(config_text.splitlines(), 1):
+        stripped = raw.strip()
+        if not stripped:
+            result["ignored_lines"].append({"line_number": line_number, "config_line": ""})
+            continue
+        was_in_block_comment = block_comment
+        output = []
+        i = 0
+        while i < len(raw):
+            if block_comment:
+                end = raw.find("*/", i)
+                if end < 0:
+                    i = len(raw)
+                    continue
+                block_comment = False
+                i = end + 2
+                continue
+            if not quoted and raw.startswith("/*", i):
+                block_comment = True
+                i += 2
+                continue
+            if not quoted and raw[i] == '#':
+                break
+            char = raw[i]
+            if char == '"' and (i == 0 or raw[i - 1] != "\\"):
+                quoted = not quoted
+            output.append(char)
+            i += 1
+        code = "".join(output)
+        if not code.strip() and (was_in_block_comment or stripped.startswith(("#", "/*"))):
+            result["ignored_lines"].append({"line_number": line_number, "config_line": stripped})
+            continue
+
+        for char in code:
+            if not token.strip():
+                token_line = line_number
+            if char == '"':
+                syntax_quoted = not syntax_quoted
+            if char in "{};" and not syntax_quoted:
+                current = token.strip()
+                token = ""
+                if char == "{":
+                    if current:
+                        stack.append(current)
+                elif char == "}":
+                    if current:
+                        record(current, token_line, stack)
+                    if stack:
+                        stack.pop()
+                else:
+                    record(current, token_line, stack)
+            else:
+                token += char
+        token += " "
+    if token.strip():
+        record(token, token_line, stack)
+    return result
+
+
 def _extract_block(text: str, keyword: str) -> str:
     """
     Find the first "<keyword> {" in text and return everything between

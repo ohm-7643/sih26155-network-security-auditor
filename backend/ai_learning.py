@@ -372,10 +372,14 @@ def _is_comment_line(line: str) -> bool:
     )
 
 
-def interpret_config(config_text: str) -> list[dict]:
+def interpret_config(
+    config_text: str,
+    vendor: str | None = None,
+    candidate_lines: list[dict] | None = None,
+) -> list[dict]:
     """
-    Interpret each non-empty, non-comment line of a
-    full configuration using interpret_unknown().
+    Interpret supplied parser-coverage candidates. When candidates are not
+    supplied, retain the original line-by-line behavior for direct callers.
 
     Blank lines and comments that begin with #, !,
     or // are skipped. Existing line classification
@@ -388,16 +392,29 @@ def interpret_config(config_text: str) -> list[dict]:
         )
 
     interpretations = []
+    parser_filtered = candidate_lines is not None
+    if candidate_lines is None:
+        lines = [
+            {"line_number": number, "config_line": raw_line.strip()}
+            for number, raw_line in enumerate(config_text.splitlines(), 1)
+            if raw_line.strip() and not _is_comment_line(raw_line)
+        ]
+    else:
+        lines = candidate_lines
 
-    for raw_line in config_text.splitlines():
+    for candidate in lines:
+        raw_line = candidate if isinstance(candidate, str) else candidate.get("config_line", "")
         if not raw_line.strip():
             continue
-
-        if _is_comment_line(raw_line):
-            continue
-
-        interpretations.append(
-            interpret_unknown(raw_line)
-        )
+        interpretation = interpret_unknown(raw_line)
+        if isinstance(candidate, dict):
+            interpretation["line_number"] = candidate.get("line_number")
+            if candidate.get("context"):
+                interpretation["context"] = candidate["context"]
+        if vendor:
+            interpretation["vendor"] = vendor
+        if parser_filtered:
+            interpretation["coverage_status"] = "not_recognized_by_current_parser_coverage"
+        interpretations.append(interpretation)
 
     return interpretations

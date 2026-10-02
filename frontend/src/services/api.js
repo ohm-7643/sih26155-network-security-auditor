@@ -143,11 +143,11 @@ export async function interpretUnknownConfig(configLine) {
  * AI-assisted interpretation of a full uploaded configuration
  * @param {string} configText
  */
-export async function interpretConfigText(configText) {
+export async function interpretConfigText(vendor, configText) {
   const response = await fetch(`${API_BASE_URL}/ai/interpret-config`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ config_text: configText }),
+    body: JSON.stringify({ vendor, config_text: configText }),
   });
 
   if (!response.ok) {
