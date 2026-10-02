@@ -55,9 +55,9 @@ export default function VendorSelector({ selectedVendor, onSelectVendor }) {
       }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="step-number">1</span>
+            <span className="step-number">01</span>
             <h2 style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-main)' }}>
-              Select Target Network Vendor
+              Select vendor
             </h2>
           </div>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px', marginLeft: '32px' }}>
@@ -70,7 +70,7 @@ export default function VendorSelector({ selectedVendor, onSelectVendor }) {
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))',
         gap: '14px'
-      }}>
+      }} role="radiogroup" aria-label="Select network vendor">
         {VENDORS.map((v) => {
           const isSelected = selectedVendor === v.id;
           const Icon = v.icon;
@@ -79,6 +79,22 @@ export default function VendorSelector({ selectedVendor, onSelectVendor }) {
             <div
               key={v.id}
               onClick={() => onSelectVendor(v.id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelectVendor(v.id);
+                } else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) {
+                  event.preventDefault();
+                  const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1;
+                  const nextIndex = (VENDORS.findIndex((vendor) => vendor.id === v.id) + direction + VENDORS.length) % VENDORS.length;
+                  onSelectVendor(VENDORS[nextIndex].id);
+                  event.currentTarget.parentElement?.querySelectorAll('[role="radio"]')[nextIndex]?.focus();
+                }
+              }}
+              role="radio"
+              aria-checked={isSelected}
+              aria-label={`${v.name}, ${v.subtitle}`}
+              tabIndex={isSelected ? 0 : -1}
               className={`sec-card sec-card-interactive ${isSelected ? 'sec-card-active' : ''}`}
               style={{
                 padding: '18px 20px',

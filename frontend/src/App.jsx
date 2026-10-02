@@ -24,6 +24,7 @@ export default function App() {
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [highRiskRequest, setHighRiskRequest] = useState(0);
 
   const [auditHistory, setAuditHistory] = useState(() => {
     try {
@@ -173,6 +174,13 @@ export default function App() {
     setError(null);
   };
 
+  const handleViewHighRisk = () => {
+    setHighRiskRequest((request) => request + 1);
+    setTimeout(() => {
+      document.getElementById('audit-findings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+  };
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       {/* Background SOC technical grid */}
@@ -200,6 +208,18 @@ export default function App() {
         position: 'relative',
         zIndex: 1
       }}>
+        <section className="product-intro" aria-label="Audit workflow">
+          <div className="product-intro-copy">
+            <span className="product-eyebrow">NETWORK SECURITY ASSURANCE</span>
+            <h1>See every security gap. Fix it safely. Prove the result.</h1>
+            <p>NetSure provides AI-assisted multi-vendor configuration analysis, compliance auditing, and safe remediation simulation—so teams can understand exposure and verify improvements with confidence.</p>
+          </div>
+          <ol className="workflow-steps">
+            <li><span>01</span><strong>Select vendor</strong></li>
+            <li><span>02</span><strong>Provide configuration</strong></li>
+            <li><span>03</span><strong>Run security audit</strong></li>
+          </ol>
+        </section>
         {/* Step 1: Multi-Vendor Selection */}
         <VendorSelector
           selectedVendor={selectedVendor}
@@ -225,12 +245,14 @@ export default function App() {
               auditReport={auditReport}
               onDownloadPdf={handleDownloadPdf}
               isGeneratingPdf={isGeneratingPdf}
+              onViewHighRisk={handleViewHighRisk}
             />
 
             <FindingsViewer
               findings={auditReport.findings || []}
               vendor={selectedVendor}
               configText={fileContent}
+              highRiskRequest={highRiskRequest}
             />
           </div>
         )}
@@ -242,6 +264,7 @@ export default function App() {
         onClose={() => setIsAiOpen(false)}
         fileContent={fileContent}
         selectedVendor={selectedVendor}
+        auditReport={auditReport}
       />
 
       {/* Audit History Drawer */}

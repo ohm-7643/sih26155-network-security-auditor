@@ -26,7 +26,7 @@ const SAMPLE_UNKNOWN_LINES = [
   'logging host 192.168.1.50',
 ];
 
-export default function AiAssistant({ isOpen, onClose, fileContent, selectedVendor }) {
+export default function AiAssistant({ isOpen, onClose, fileContent, selectedVendor, auditReport }) {
   const [configLine, setConfigLine] = useState('');
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [result, setResult] = useState(null);
@@ -38,8 +38,18 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
 
   const [isAnalyzingConfig, setIsAnalyzingConfig] = useState(false);
   const [configInterpretations, setConfigInterpretations] = useState(null);
+  const [configLineAnalysis, setConfigLineAnalysis] = useState(null);
+  const [analysisSnapshot, setAnalysisSnapshot] = useState(null);
+  const [copilotAction, setCopilotAction] = useState('');
+  const [selectedFailedRuleId, setSelectedFailedRuleId] = useState('');
 
   const hasUploadedConfig = Boolean(fileContent && fileContent.trim());
+  const analysisMatchesCurrent = analysisSnapshot?.vendor === selectedVendor && analysisSnapshot?.configText === fileContent;
+  const severityRank = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+  const rankedFailedFindings = [...(auditReport?.findings || [])]
+    .filter((finding) => finding.status === 'FAIL')
+    .sort((a, b) => (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0));
+  const selectedFailedFinding = rankedFailedFindings.find((finding) => finding.rule_id === selectedFailedRuleId) || rankedFailedFindings[0];
 
   if (!isOpen) return null;
 
@@ -76,15 +86,28 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
     setIsAnalyzingConfig(true);
     setError(null);
     setConfigInterpretations(null);
+    setConfigLineAnalysis(null);
+    setAnalysisSnapshot(null);
 
     try {
       const res = await interpretConfigText(selectedVendor, fileContent);
       setConfigInterpretations(res.interpretations || []);
+      setConfigLineAnalysis(res.line_analysis || null);
+      setAnalysisSnapshot({ vendor: selectedVendor, configText: fileContent });
     } catch (err) {
       setError(err.message || 'Failed to interpret uploaded configuration.');
     } finally {
       setIsAnalyzingConfig(false);
     }
+  };
+
+  const handleReviewCandidate = (interpretation) => {
+    setConfigLine(interpretation.config_line || '');
+    setSelectedCategory(interpretation.suggested_category || 'Other');
+    setResult(interpretation);
+    setLearnSuccess(false);
+    setError(null);
+    document.getElementById('intelligence-confirmation')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   const handleConfirmLearning = async () => {
@@ -99,6 +122,9 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
       // Re-query backend to show updated confidence 1.0 learned state
       const updatedRes = await interpretUnknownConfig(configLine);
       setResult(updatedRes);
+      setConfigInterpretations((current) => current?.map((item) => item.config_line === configLine
+        ? { ...item, ...updatedRes, line_number: item.line_number, context: item.context, coverage_status: item.coverage_status }
+        : item));
     } catch (err) {
       setError(err.message || 'Failed to save learned mapping.');
     } finally {
@@ -107,7 +133,7 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
   };
 
   return (
-    <div style={{
+    <div className="intelligence-overlay" style={{
       position: 'fixed',
       inset: 0,
       background: 'rgba(3, 7, 18, 0.85)',
@@ -118,7 +144,7 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
       justifyContent: 'center',
       padding: '20px'
     }}>
-      <div className="sec-card" style={{
+      <div className="sec-card intelligence-dialog" role="dialog" aria-modal="true" aria-labelledby="intelligence-title" style={{
         width: '100%',
         maxWidth: '680px',
         background: 'var(--bg-surface)',
@@ -151,17 +177,19 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
               <Sparkles size={18} />
             </div>
             <div>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                NetSure AI Configuration Assistant
+              <h3 id="intelligence-title" style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                AI Assistant
               </h3>
               <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                Explainable classification of unknown syntax with active administrator learning
+                Audit Copilot · Configuration Intelligence · {selectedVendor}
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close Configuration Intelligence"
             className="btn btn-secondary"
             style={{ padding: '6px', borderRadius: 'var(--radius-xs)', border: 'none', color: 'var(--text-subtle)' }}
             title="Close dialog"
@@ -172,6 +200,53 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
 
         {/* Modal Body */}
         <div style={{ padding: '20px', maxHeight: '80vh', overflowY: 'auto' }}>
+          {auditReport && (
+            <section className="audit-copilot" aria-label="Audit copilot context">
+              <div className="copilot-context-heading">
+                <div><span>AI ASSISTANT</span><h4>Audit Copilot</h4></div>
+                <p>Report context from this audit</p>
+              </div>
+              <div className="copilot-context-line">
+                <strong>{(auditReport.vendor || selectedVendor).toUpperCase()} · {auditReport.hostname || 'Device configuration'}</strong>
+                <span>{auditReport.total_rules} controls · {auditReport.failed_rules} failed</span>
+              </div>
+              <div className="copilot-actions" aria-label="Audit context actions">
+                <button type="button" aria-pressed={copilotAction === 'score'} onClick={() => setCopilotAction(copilotAction === 'score' ? '' : 'score')}>Explain this security score</button>
+                <button type="button" aria-pressed={copilotAction === 'highest'} onClick={() => setCopilotAction(copilotAction === 'highest' ? '' : 'highest')}>Explain the highest-risk findings</button>
+                <button type="button" disabled={!rankedFailedFindings.length} aria-pressed={copilotAction === 'control'} onClick={() => setCopilotAction(copilotAction === 'control' ? '' : 'control')}>Explain why this control failed</button>
+                <button type="button" disabled={!rankedFailedFindings.length} aria-pressed={copilotAction === 'priorities'} onClick={() => setCopilotAction(copilotAction === 'priorities' ? '' : 'priorities')}>Suggest remediation priorities</button>
+              </div>
+              {copilotAction && <div className="copilot-response" aria-live="polite">
+                <span className="copilot-response-label">CURRENT AUDIT DATA</span>
+                {copilotAction === 'score' && <p>Security score: <strong>{auditReport.score}%</strong>. The report records {auditReport.passed_rules} passed, {auditReport.failed_rules} failed, and {auditReport.unknown_rules} not checked out of {auditReport.total_rules} controls. This view summarizes the returned assessment; it does not recalculate the score.</p>}
+                {copilotAction === 'highest' && (rankedFailedFindings.filter((finding) => ['CRITICAL', 'HIGH'].includes(finding.severity)).length ? (
+                  <ul>{rankedFailedFindings.filter((finding) => ['CRITICAL', 'HIGH'].includes(finding.severity)).map((finding) => <li key={finding.rule_id}><strong>{finding.severity} · {finding.rule_id}</strong> — {finding.rule}: {finding.message}</li>)}</ul>
+                ) : <p>No failed Critical or High severity findings are present in this report.</p>)}
+                {copilotAction === 'control' && selectedFailedFinding && <>
+                  <label className="copilot-control-select">Failed control
+                    <select value={selectedFailedFinding.rule_id} onChange={(event) => setSelectedFailedRuleId(event.target.value)}>
+                      {rankedFailedFindings.map((finding) => <option key={finding.rule_id} value={finding.rule_id}>{finding.severity} · {finding.rule_id} · {finding.rule}</option>)}
+                    </select>
+                  </label>
+                  <p><strong>{selectedFailedFinding.message}</strong></p>
+                  <p>Evidence: {selectedFailedFinding.evidence || 'No direct evidence was identified in the audit result.'}</p>
+                  {selectedFailedFinding.recommendation && <p>Recommendation: {selectedFailedFinding.recommendation}</p>}
+                </>}
+                {copilotAction === 'priorities' && <>
+                  <p>Ordered by the severity labels in the audit result; verify the configuration change in your environment before applying it.</p>
+                  <ol>{rankedFailedFindings.map((finding) => <li key={finding.rule_id}><strong>{finding.severity} · {finding.rule_id}</strong> — {finding.recommendation || finding.message}</li>)}</ol>
+                </>}
+                <small>Summarized from the current audit report. Configuration interpretation below uses the existing local classifier and administrator-confirmed mappings.</small>
+              </div>}
+            </section>
+          )}
+          <ol className="intelligence-flow" aria-label="Configuration intelligence workflow">
+            <li><span>01</span><strong>Unknown configuration</strong></li>
+            <li><span>02</span><strong>AI interpretation</strong></li>
+            <li><span>03</span><strong>Administrator validation</strong></li>
+            <li><span>04</span><strong>Learned mapping</strong></li>
+          </ol>
+          <p className="intelligence-flow-note">A proposed mapping is advisory until an administrator confirms it.</p>
           {/* Quick Preset Test Pills */}
           <div style={{ marginBottom: '16px' }}>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-subtle)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -282,41 +357,53 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
                 </button>
               </div>
 
-              {configInterpretations && (
+              {configInterpretations && analysisSnapshot && !analysisMatchesCurrent && (
+                <p className="coverage-stale" role="status">The selected vendor or uploaded configuration changed after the last analysis. Run Analyze Uploaded Config to refresh these results.</p>
+              )}
+              {configInterpretations && analysisMatchesCurrent && (
                 <div style={{ marginTop: '12px' }}>
-                  <span style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-subtle)', textTransform: 'uppercase' }}>
-                    Candidate lines not recognized by current parser coverage ({configInterpretations.length})
-                  </span>
+                  <div className="coverage-summary" aria-live="polite">
+                    <strong>Parser coverage</strong>
+                    {configLineAnalysis && <span>{configLineAnalysis.recognized_lines?.length || 0} recognized · {configLineAnalysis.candidate_lines?.length || 0} candidates · {configLineAnalysis.ignored_lines?.length || 0} comments/blank · {configLineAnalysis.unclassified_lines?.length || 0} outside inspected control families</span>}
+                  </div>
 
                   {configInterpretations.length === 0 ? (
-                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                      No candidate lines were found within the current parser coverage rules.
-                    </p>
+                    configLineAnalysis?.unclassified_lines?.length ? (
+                      <div className="coverage-empty">
+                        <strong>No candidate directives found in inspected security-control families.</strong>
+                        <p>{configLineAnalysis.unclassified_lines.length} line{configLineAnalysis.unclassified_lines.length === 1 ? '' : 's'} remain outside the selected vendor parser’s inspected families. They were not sent for interpretation, so NetSure does not guess at their meaning.</p>
+                      </div>
+                    ) : (
+                      <div className="coverage-empty">
+                        <strong>Configuration covered by current parser scope.</strong>
+                        <p>No candidate or unclassified directives were found. The non-comment lines matched recognized parser coverage, so no AI interpretation or mapping is needed.</p>
+                      </div>
+                    )
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px', maxHeight: '240px', overflowY: 'auto' }}>
                       {configInterpretations.map((item, idx) => (
                         <div
                           key={`${item.config_line}-${idx}`}
-                          className="sec-card"
+                          className="sec-card candidate-result"
                           style={{ padding: '10px 12px', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-muted)' }}
                         >
-                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: '#a5f3fc', marginBottom: '6px' }}>
-                            {item.config_line}
+                          <div className="candidate-line-heading">
+                            <span>CONFIG LINE{item.line_number ? ` · LINE ${item.line_number}` : ''}{item.context ? ` · ${item.context}` : ''}</span>
+                            <button type="button" className="btn btn-secondary candidate-review" onClick={() => handleReviewCandidate(item)}>
+                              {item.requires_confirmation ? 'Review & confirm mapping' : 'Review learned mapping'}
+                            </button>
                           </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 12px', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.78rem', color: 'var(--text-main)', fontWeight: '700' }}>
-                              {item.suggested_category}
-                            </span>
-                            <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: 'var(--cyan-hover)' }}>
-                              {Math.round((item.confidence || 0) * 100)}%
-                            </span>
-                            <span style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-                              {item.source}
-                            </span>
-                            <span className={`badge ${item.requires_confirmation ? 'badge-unknown' : 'badge-pass'}`} style={{ fontSize: '0.66rem' }}>
-                              {item.requires_confirmation ? 'Confirmation required' : 'Confirmed mapping'}
+                          <code className="candidate-config-line">{item.config_line}</code>
+                          <div className="candidate-classification">
+                            <span className="candidate-control">{item.suggested_category || 'Unclassified by local classifier'}</span>
+                            <span className="candidate-confidence">Confidence {Math.round((item.confidence || 0) * 100)}%</span>
+                            <span className="candidate-source">{item.source}</span>
+                            <span className={`badge ${item.requires_confirmation ? 'badge-unknown' : 'badge-pass'}`}>
+                              {item.requires_confirmation ? 'Administrator confirmation required' : 'Previously confirmed mapping'}
                             </span>
                           </div>
+                          <p className="candidate-reason">{item.reason}</p>
+                          {item.evidence?.length > 0 && <p className="candidate-evidence"><span>Matched signals</span> {item.evidence.join(' · ')}</p>}
                         </div>
                       ))}
                     </div>
@@ -347,18 +434,20 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
 
           {/* AI Result Card */}
           {result && (
-            <div className="sec-card" style={{ padding: '18px', background: 'var(--bg-app)', border: '1px solid var(--border-muted)' }}>
+            <div id="intelligence-confirmation" className="sec-card" style={{ padding: '18px', background: 'var(--bg-app)', border: '1px solid var(--border-muted)' }}>
               {/* Status & Confidence Badge */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-                <span className={`badge ${result.confidence === 1.0 ? 'badge-pass' : 'badge-unknown'}`} style={{ fontSize: '0.72rem' }}>
-                  {result.confidence === 1.0 ? <CheckCircle2 size={12} /> : <Zap size={12} />}
-                  {result.confidence === 1.0 ? 'CONFIRMED KNOWLEDGE' : 'AI SIGNAL ANALYSIS'}
+                <span className={`badge ${result.source === 'learned_mapping' && result.requires_confirmation === false ? 'badge-pass' : 'badge-unknown'}`} style={{ fontSize: '0.72rem' }}>
+                  {result.source === 'learned_mapping' && result.requires_confirmation === false ? <CheckCircle2 size={12} /> : <Zap size={12} />}
+                  {result.source === 'learned_mapping' && result.requires_confirmation === false ? 'LEARNED MAPPING APPLIED' : 'AI SIGNAL ANALYSIS'}
                 </span>
 
                 <span style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', color: 'var(--cyan-hover)' }}>
                   CONFIDENCE: <strong>{Math.round(result.confidence * 100)}%</strong>
                 </span>
               </div>
+
+              {result.source === 'learned_mapping' && result.requires_confirmation === false && <p className="learned-mapping-status"><CheckCircle2 size={14} /> Administrator-confirmed knowledge</p>}
 
               {/* Categorization Summary Grid */}
               <div style={{
@@ -372,7 +461,7 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
               }}>
                 <div>
                   <span style={{ fontSize: '0.68rem', color: 'var(--text-subtle)', fontWeight: '700', textTransform: 'uppercase' }}>
-                    SUGGESTED CATEGORY
+                    DETECTED INTENT / CONTROL AREA
                   </span>
                   <div style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-main)', marginTop: '2px' }}>
                     {result.suggested_category}
@@ -381,10 +470,10 @@ export default function AiAssistant({ isOpen, onClose, fileContent, selectedVend
 
                 <div>
                   <span style={{ fontSize: '0.68rem', color: 'var(--text-subtle)', fontWeight: '700', textTransform: 'uppercase' }}>
-                    CLASSIFIER SOURCE
+                    VENDOR / CLASSIFIER
                   </span>
                   <div style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-secondary)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
-                    {result.source}
+                    {selectedVendor?.toUpperCase()} · {result.source}
                   </div>
                 </div>
               </div>

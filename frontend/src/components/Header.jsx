@@ -75,7 +75,7 @@ export default function Header({
               fontWeight: '500',
               marginTop: '1px'
             }}>
-              Multi-Vendor Network Security Compliance Auditor
+              AI-Driven Multi-Vendor Network Security Compliance
             </p>
           </div>
         </div>

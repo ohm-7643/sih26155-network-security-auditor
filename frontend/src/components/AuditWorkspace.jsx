@@ -124,9 +124,9 @@ export default function AuditWorkspace({
       }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="step-number">2</span>
+            <span className="step-number">02</span>
             <h2 style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-main)' }}>
-              Configuration Ingestion & Audit Workspace
+              Provide configuration
             </h2>
           </div>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px', marginLeft: '32px' }}>
@@ -135,7 +135,7 @@ export default function AuditWorkspace({
         </div>
 
         {/* Input Mode Selector Tabs */}
-        <div style={{
+        <div className="input-mode-switch" style={{
           display: 'flex',
           background: 'var(--bg-app)',
           padding: '3px',
@@ -143,6 +143,8 @@ export default function AuditWorkspace({
           border: '1px solid var(--border-subtle)'
         }}>
           <button
+            type="button"
+            className={`input-mode-option ${inputMode === 'upload' ? 'is-active' : ''}`}
             onClick={() => setInputMode('upload')}
             style={{
               padding: '5px 12px',
@@ -159,9 +161,11 @@ export default function AuditWorkspace({
             }}
           >
             <Upload size={13} />
-            File Upload
+            Upload config
           </button>
           <button
+            type="button"
+            className={`input-mode-option ${inputMode === 'editor' ? 'is-active' : ''}`}
             onClick={() => setInputMode('editor')}
             style={{
               padding: '5px 12px',
@@ -178,13 +182,13 @@ export default function AuditWorkspace({
             }}
           >
             <Edit3 size={13} />
-            Direct Config Editor
+            Paste config
           </button>
         </div>
       </div>
 
       {/* Preset Hackathon Sample Loader Bar */}
-      <div className="sec-card" style={{
+      <div className="sec-card preset-strip" style={{
         background: 'rgba(14, 165, 233, 0.04)',
         borderColor: 'rgba(14, 165, 233, 0.2)',
         padding: '12px 16px',
@@ -267,7 +271,16 @@ export default function AuditWorkspace({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             onClick={() => !file && fileInputRef.current?.click()}
-            className="sec-card"
+            onKeyDown={(event) => {
+              if (!file && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            role={!file ? 'button' : undefined}
+            tabIndex={!file ? 0 : undefined}
+            aria-label={!file ? `Upload ${selectedVendor} configuration file` : undefined}
+            className="sec-card upload-dropzone"
             style={{
               padding: file ? '20px' : '36px 20px',
               textAlign: 'center',
@@ -400,7 +413,7 @@ export default function AuditWorkspace({
                   ) : (
                     <>
                       <Play size={16} fill="currentColor" />
-                      <span>Run Security Compliance Audit</span>
+                      <span>Run Security Audit</span>
                     </>
                   )}
                 </button>
@@ -493,7 +506,7 @@ export default function AuditWorkspace({
               ) : (
                 <>
                   <Play size={14} fill="currentColor" />
-                  <span>Audit Custom Config</span>
+                  <span>Run Security Audit</span>
                 </>
               )}
             </button>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { simulateRemediation } from '../services/api';
 import {
   ShieldAlert,
@@ -20,7 +20,7 @@ const SIMULATABLE_RULES = {
   arista: new Set(['NET-SSH-001', 'NET-REMOTE-001', 'NET-REMOTE-002', 'NET-ACCESS-003', 'NET-LOG-003', 'NET-HARDEN-003']),
 };
 
-export default function FindingsViewer({ findings = [], vendor, configText = '' }) {
+export default function FindingsViewer({ findings = [], vendor, configText = '', highRiskRequest = 0 }) {
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('SEVERITY'); // 'SEVERITY' | 'STATUS' | 'RULE_ID'
@@ -28,6 +28,13 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
   const [simulation, setSimulation] = useState(null);
   const [simulationError, setSimulationError] = useState('');
   const [simulatingRule, setSimulatingRule] = useState(null);
+
+  useEffect(() => {
+    if (highRiskRequest > 0) {
+      setActiveFilter('HIGH_RISK');
+      setSearchTerm('');
+    }
+  }, [highRiskRequest]);
 
   const runSimulation = async (ruleId) => {
     setSimulatingRule(ruleId);
@@ -59,6 +66,7 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
     if (activeFilter === 'HIGH' && (f.severity !== 'HIGH' || f.status !== 'FAIL')) return false;
     if (activeFilter === 'MEDIUM' && (f.severity !== 'MEDIUM' || f.status !== 'FAIL')) return false;
     if (activeFilter === 'LOW' && (f.severity !== 'LOW' || f.status !== 'FAIL')) return false;
+    if (activeFilter === 'HIGH_RISK' && (!['CRITICAL', 'HIGH'].includes(f.severity) || f.status !== 'FAIL')) return false;
     if (activeFilter === 'FAIL' && f.status !== 'FAIL') return false;
     if (activeFilter === 'PASS' && f.status !== 'PASS') return false;
     if (activeFilter === 'UNKNOWN' && f.status !== 'UNKNOWN') return false;
@@ -124,9 +132,9 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
   };
 
   return (
-    <section>
+    <section id="audit-findings">
       {/* Section Title & Controls Bar */}
-      <div style={{
+      <div className="finding-filterbar" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -136,10 +144,10 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
       }}>
         <div>
           <h2 style={{ fontSize: '1.15rem', fontWeight: '800', color: 'var(--text-main)', letterSpacing: '-0.01em' }}>
-            Detailed Compliance Findings & CLI Remediation
+          Control findings
           </h2>
           <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Per-control security evaluation, parsed evidence, CIS benchmark rationale, and vendor remediation commands
+            Review the control, evidence, and safe response options. Expand a finding for its full analysis.
           </p>
         </div>
 
@@ -151,6 +159,7 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
             <input
               type="text"
               placeholder="Search Rule ID or keyword..."
+              aria-label="Search findings by control or keyword"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               style={{
@@ -204,6 +213,7 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
           { id: 'ALL', label: 'All Controls', count: findings.length },
           { id: 'CRITICAL', label: 'Critical Risks', count: findings.filter(f => f.severity === 'CRITICAL' && f.status === 'FAIL').length },
           { id: 'HIGH', label: 'High Risks', count: findings.filter(f => f.severity === 'HIGH' && f.status === 'FAIL').length },
+          { id: 'HIGH_RISK', label: 'Critical + High', count: findings.filter(f => ['CRITICAL', 'HIGH'].includes(f.severity) && f.status === 'FAIL').length },
           { id: 'MEDIUM', label: 'Medium Risks', count: findings.filter(f => f.severity === 'MEDIUM' && f.status === 'FAIL').length },
           { id: 'LOW', label: 'Low Risks', count: findings.filter(f => f.severity === 'LOW' && f.status === 'FAIL').length },
           { id: 'FAIL', label: 'All Failures', count: findings.filter(f => f.status === 'FAIL').length },
@@ -214,7 +224,9 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveFilter(tab.id)}
+              aria-pressed={isActive}
               style={{
                 padding: '5px 12px',
                 borderRadius: 'var(--radius-xs)',
@@ -256,7 +268,7 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
             return (
               <div
                 key={`${finding.rule_id}-${idx}`}
-                className="sec-card"
+                className={`sec-card finding-card finding-${finding.status.toLowerCase()}`}
                 style={{
                   padding: '18px 20px',
                   borderLeft: `4px solid ${leftBorder}`,
@@ -311,6 +323,12 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
                 }}>
                   {finding.message}
                 </p>
+
+                <details className="finding-details">
+                  <summary aria-label={`View evidence and remediation for ${finding.rule_id}`}>
+                    <span>{hasCliRemediation ? 'Remediation available' : 'View evidence and recommendation'}</span>
+                    <span className="finding-summary-secondary">Evidence · Recommendation{hasCliRemediation ? ' · CLI guidance' : ''}</span>
+                  </summary>
 
                 {/* Technical Evidence & Expected State Grid */}
                 <div style={{
@@ -419,6 +437,7 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
                     {simulatingRule === finding.rule_id ? 'Simulating…' : 'Simulate Remediation'}
                   </button>
                 )}
+                </details>
               </div>
             );
           })}
@@ -426,20 +445,26 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
       )}
 
       {(simulationError || simulation) && (
-        <div className="sec-card" style={{ marginTop: '18px', padding: '18px 20px' }}>
-          <h3 style={{ color: 'var(--text-main)', fontSize: '1rem', marginBottom: '8px' }}>Remediation Simulation</h3>
-          <p style={{ color: 'var(--status-unknown)', fontSize: '0.82rem', fontWeight: 700, marginBottom: '14px' }}>
-            Simulation only — no device configuration was changed.
+        <div className="simulation-panel" style={{ marginTop: '18px', padding: '22px 24px' }}>
+          <div className="simulation-heading">
+            <div><span className="simulation-kicker">SAFE REMEDIATION PREVIEW</span><h3>Remediation simulation</h3></div>
+            <span className="simulation-safety"><ShieldAlert size={15} /> Original configuration unchanged</span>
+          </div>
+          <p className="simulation-intro">
+            NetSure applies allowlisted changes to a temporary copy, then reruns the audit to verify the simulated outcome.
           </p>
           {simulationError && <p role="alert" style={{ color: '#fca5a5', marginBottom: '12px' }}>{simulationError}</p>}
           {simulation && (
             <>
-              <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginBottom: '14px', color: 'var(--text-secondary)' }}>
-                <span>Before score: <strong>{simulation.before.score}%</strong></span>
-                <span>After score: <strong>{simulation.after.score}%</strong></span>
+              <div className="simulation-flow" aria-label="Before, simulated change, and after audit">
+                <div className="simulation-state"><span>BEFORE</span><strong>{simulation.before.score}%</strong><small>{simulation.before.passed_rules} pass · {simulation.before.failed_rules} fail</small></div>
+                <div className="simulation-arrow" aria-hidden="true">→</div>
+                <div className="simulation-change"><span>SIMULATED CHANGE</span><strong>{simulation.applied.length} action{simulation.applied.length === 1 ? '' : 's'} applied</strong><small>Temporary configuration copy</small></div>
+                <div className="simulation-arrow" aria-hidden="true">→</div>
+                <div className="simulation-state simulation-after"><span>AFTER · RE-AUDIT</span><strong>{simulation.after.score}%</strong><small>{simulation.after.passed_rules} pass · {simulation.after.failed_rules} fail</small></div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-                <div>
+                <div className="simulation-action-list">
                   <strong style={{ color: 'var(--text-main)' }}>Applied remediations</strong>
                   {simulation.applied.length ? simulation.applied.map(item => (
                     <p key={item.rule_id} style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '6px' }}>
@@ -447,7 +472,7 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
                     </p>
                   )) : <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '6px' }}>None</p>}
                 </div>
-                <div>
+                <div className="simulation-action-list">
                   <strong style={{ color: 'var(--text-main)' }}>Skipped remediations</strong>
                   {simulation.skipped.length ? simulation.skipped.map(item => (
                     <p key={item.rule_id} style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '6px' }}>
@@ -456,8 +481,8 @@ export default function FindingsViewer({ findings = [], vendor, configText = '' 
                   )) : <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '6px' }}>None</p>}
                 </div>
               </div>
-              <div style={{ marginTop: '14px' }}>
-                <strong style={{ color: 'var(--text-main)' }}>Configuration diff</strong>
+              <div className="simulation-diff" style={{ marginTop: '14px' }}>
+                <strong style={{ color: 'var(--text-main)' }}>Unified configuration diff</strong>
                 <pre style={{ whiteSpace: 'pre-wrap', overflowX: 'auto', background: 'var(--bg-terminal)', color: '#a5f3fc', padding: '12px', borderRadius: 'var(--radius-xs)', marginTop: '7px', fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>
                   {simulation.config_diff || 'No configuration text changes.'}
                 </pre>
